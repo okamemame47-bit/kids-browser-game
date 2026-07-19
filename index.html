@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>マルチガチャ＆図鑑付き・総合クイズ</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            text-align: center;
+            background-color: #f4f7f6;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.1);
+            position: relative;
+            overflow: hidden;
+        }
+        h1 { color: #2c3e50; margin-top: 0; font-size: 24px; }
+        #status { font-size: 16px; color: #7f8c8d; margin-bottom: 15px; }
+        
+        /* コイン表示エリア */
+        .coin-area {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+        }
+        .coin-display {
+            background: #fff;
+            border: 2px solid #ccc;
+            padding: 6px 12px;
+            border-radius: 20px;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        .coin-world { border-color: #f1c40f; background: #fef9e7; color: #d35400; }
+        .coin-animal { border-color: #2ecc71; background: #e8f8f5; color: #27ae60; }
+        .coin-japan { border-color: #e74c3c; background: #fdedec; color: #c0392b; }
+
+        .coin-pop {
+            position: absolute;
+            font-size: 30px;
+            font-weight: bold;
+            pointer-events: none;
+            animation: popUp 0.8s ease-out forwards;
+            left: 50%;
+            top: 40%;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.3);
+        }
+        @keyframes popUp {
+            0% { opacity: 0; transform: translate(-50%, -50%) scale(0.5) translateY(0); }
+            20% { opacity: 1; transform: translate(-50%, -50%) scale(1.2) translateY(-20px); }
+            80% { opacity: 1; }
+            100% { opacity: 0; transform: translate(-50%, -50%) scale(1) translateY(-80px); }
+        }
+
+        #quiz-visual {
+            font-size: 80px;
+            line-height: 180px;
+            height: 180px;
+            margin-bottom: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #ecf0f1;
+        }
+        #flag-img {
+            max-width: 100%;
+            height: 180px;
+            object-fit: contain;
+            display: none;
+            margin: 0 auto 15px;
+        }
+        .options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 20px; }
+        button {
+            padding: 12px 8px; font-size: 15px; font-weight: bold; cursor: pointer;
+            border: none; border-radius: 8px; background-color: #3498db; color: white; transition: all 0.2s;
+        }
+        button:hover:not(:disabled) { background-color: #2980b9; transform: translateY(-2px); }
+        button:disabled { opacity: 0.5; cursor: default; }
+        
+        .setting-group { margin-bottom: 15px; text-align: left; background: #f8f9fa; padding: 12px; border-radius: 8px; }
+        .setting-group label { display: block; font-weight: bold; margin-bottom: 6px; color: #34495e; }
+        .radio-group { display: flex; gap: 12px; flex-wrap: wrap; }
+        .radio-group label { font-weight: normal; margin: 0; cursor: pointer; }
+        input[type="number"] { width: 100%; padding: 10px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 6px; font-size: 16px; }
+        
+        /* コントロールボタン群 */
+        .quiz-control-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+        #hint-btn { background-color: #f39c12; }
+        #hint2-btn { background-color: #d35400; display: none; }
+        #skip-btn { background-color: #7f8c8d; }
+        #giveup-btn { background-color: #2c3e50; }
+        #quit-btn { background-color: #e74c3c; width: 100%; margin-bottom: 15px; font-size: 14px; padding: 8px; }
+        
+        #hint-text { background-color: #fff3cd; color: #856404; padding: 12px; border-radius: 8px; margin-bottom: 20px; display: none; font-size: 14px; text-align: left; }
+        .correct { background-color: #2ecc71 !important; }
+        .incorrect { background-color: #e74c3c !important; }
+        #next-btn { background-color: #2ecc71; display: none; width: 100%; }
+        
+        .menu-buttons { display: flex; flex-direction: column; gap: 10px; margin-top: 15px; }
+        #start-btn { background-color: #2ecc71; font-size: 18px; }
+        #nav-gacha-btn { background-color: #f1c40f; color: #333; }
+        #nav-book-btn { background-color: #9b59b6; }
+
+        /* カテゴリ切り替えタブ */
+        .tab-group { display: flex; gap: 5px; margin-bottom: 15px; background: #eee; padding: 5px; border-radius: 8px; }
+        .tab-btn { flex: 1; padding: 8px; font-size: 14px; background: transparent; color: #666; border-radius: 6px; }
+        .tab-btn:hover { background: rgba(0,0,0,0.05); }
+        .tab-btn.active { background: white; color: #333; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+
+        /* ガチャ画面 */
+        .gacha-box { background: #fff5e6; border: 3px dashed #e67e22; padding: 20px; border-radius: 12px; margin-bottom: 20px; min-height: 120px; display: flex; align-items: center; justify-content: center; flex-direction: column; }
+        .gacha-machine { font-size: 60px; }
+        .gacha-btn-group { display: flex; gap: 10px; margin-bottom: 10px; }
+        .gacha-btn-group button { flex: 1; }
+        
+        /* カードデザイン */
+        .card { background: white; border: 5px solid #ccc; border-radius: 10px; padding: 15px; max-width: 200px; margin: 0 auto; box-shadow: 0 4px 10px rgba(0,0,0,0.15); }
+        .card-visual { font-size: 50px; height: 80px; line-height: 80px; background: #f9f9f9; border-radius: 6px; margin-bottom: 8px; }
+        .card img { max-width: 100%; height: 80px; object-fit: contain; margin-bottom: 8px; }
+        .card-name { font-weight: bold; font-size: 16px; }
+        .rarity { font-size: 12px; font-weight: bold; padding: 2px 6px; border-radius: 4px; display: inline-block; margin-bottom: 5px; color: white; }
+        
+        .rare-common { border-color: #bdc3c7; background: #f2f4f4; } .rare-common .rarity { background: #7f8c8d; }
+        .rare-rare { border-color: #3498db; background: #e8f4f8; box-shadow: 0 0 10px rgba(52, 152, 219, 0.5); } .rare-rare .rarity { background: #3498db; }
+        .rare-ur { border-color: #e74c3c; background: #fdedec; box-shadow: 0 0 15px rgba(231, 76, 60, 0.7); } .rare-ur .rarity { background: #e74c3c; }
+
+        /* 10連表示 */
+        .multi-result-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; width: 100%; max-height: 300px; overflow-y: auto; padding: 5px; box-sizing: border-box; }
+        .multi-card-item { background: white; border-radius: 8px; padding: 8px; display: flex; flex-direction: column; align-items: center; font-size: 13px; font-weight: bold; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+        .multi-card-visual { font-size: 28px; margin-bottom: 4px; }
+        .multi-card-item img { height: 35px; object-fit: contain; margin-bottom: 4px; }
+        .badge-c { background: #7f8c8d; color: white; font-size: 9px; padding: 1px 4px; border-radius: 3px; }
+        .badge-r { background: #3498db; color: white; font-size: 9px; padding: 1px 4px; border-radius: 3px; }
+        .badge-ur { background: #e74c3c; color: white; font-size: 9px; padding: 1px 4px; border-radius: 3px; }
+
+        /* 図鑑 */
+        .book-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-height: 400px; overflow-y: auto; padding: 10px; background: #f8f9fa; border-radius: 8px; }
+        .book-item { background: white; border: 1px solid #ddd; border-radius: 6px; padding: 5px; font-size: 11px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 80px; }
+        .book-visual { font-size: 24px; }
+        .book-item img { width: 100%; height: 30px; object-fit: contain; }
+        .book-item.locked { background: #e0e0e0; color: #aaa; }
+        .book-item.locked .book-visual, .book-item.locked img { filter: brightness(0) invert(0.5); opacity: 0.3; }
+        .book-stats { font-weight: bold; margin-bottom: 10px; color: #2c3e50; }
+    </style>
+</head>
+<body>
+
+<div class="container" id="quiz-container">
+    <h1>🌍 マルチクイズ＆独立ガチャ</h1>
+
+    <!-- コインカウンター -->
+    <div class="coin-area">
+        <div class="coin-display coin-world">🪙世: <span id="coin-world-txt">0</span></div>
+        <div class="coin-display coin-animal">🐾動: <span id="coin-animal-txt">0</span></div>
+        <div class="coin-display coin-japan">🗾都: <span id="coin-japan-txt">0</span></div>
+    </div>
+
+    <!-- 1. 設定・メインタイトル画面 -->
+    <div id="setup-screen">
+        <div class="setting-group">
+            <label>① クイズのジャンル選択</label>
+            <div class="radio-group">
+                <label><input type="radio" name="quiz-genre" value="world" checked> 世界の国旗 (世)</label>
+                <label><input type="radio" name="quiz-genre" value="animal"> 生き物・動物 (動)</label>
+                <label><input type="radio" name="quiz-genre" value="japan"> 日本の都道府県 (都)</label>
+            </div>
+        </div>
+        <div class="setting-group">
+            <label>② モード選択</label>
+            <div class="radio-group">
+                <label><input type="radio" name="mode" value="normal" checked> ノーマル (10択)</label>
+                <label><input type="radio" name="mode" value="hard"> ハード (記述式)</label>
+            </div>
+        </div>
+        <div class="setting-group">
+            <label for="q-count">③ 問題数 (5〜15問)</label>
+            <input type="number" id="q-count" value="10" min="5" max="15">
+        </div>
+        
+        <div class="menu-buttons">
+            <button id="start-btn" onclick="startGame()">クイズを始める ➔</button>
+            <button id="nav-gacha-btn" onclick="showGachaScreen()">🎰 ガチャ画面へ移動</button>
+            <button id="nav-book-btn" onclick="showBookScreen()">📕 コレクション図鑑</button>
+        </div>
+    </div>
+
+    <!-- 2. クイズ画面 -->
+    <div id="game-screen" style="display:none;">
+        <div id="status">問題 1 / 10</div>
+        <div id="quiz-visual">❓</div>
+        <img id="flag-img" src="" alt="国旗">
+        
+        <!-- お助け・コントロールボタン群 -->
+        <div class="quiz-control-grid">
+            <button id="hint-btn" onclick="showHint()">💡 ヒント1</button>
+            <button id="hint2-btn" onclick="showHint2()">🔥 ヒント2</button>
+            <button id="skip-btn" onclick="skipQuestion()">⏩ スキップ</button>
+            <button id="giveup-btn" onclick="revealAnswer()">👁️ 答えを見る</button>
+        </div>
+        <button id="quit-btn" onclick="quitGame()">🛑 途中でやめてタイトルに戻る</button>
+        
+        <div id="hint-text"></div>
+
+        <div class="options" id="options-container"></div>
+
+        <div id="hard-container" style="display:none; margin-bottom: 20px;">
+            <input type="text" id="answer-input" placeholder="答えを入力してください" style="width:100%; padding:12px; font-size:16px; border-radius:6px; border:1px solid #ccc; box-sizing:border-box; margin-bottom:10px;">
+            <button id="submit-btn" onclick="checkHardAnswer()" style="width:100%; background-color:#34495e;">回答を送信</button>
+        </div>
+
+        <div id="answer-result-msg" style="font-size:18px; font-weight:bold; margin-bottom:15px;"></div>
+        <button id="next-btn" onclick="nextQuestion()">次の問題へ ➔</button>
+    </div>
+
+    <!-- 3. 結果画面 -->
+    <div id="result-screen" style="display:none;">
+        <div id="result-message" style="font-size: 18px; font-weight: bold; margin-bottom: 20px;"></div>
+        <button style="background-color: #e67e22; width:100%; margin-top:10px;" id="review-btn" onclick="startReview()">❌ 間違えた問題を復習する</button>
+        <button style="background-color: #7f8c8d; width:100%; margin-top:10px;" onclick="showSetup()">タイトルに戻る</button>
+    </div>
+
+    <!-- 4. ガチャ画面 -->
+    <div id="gacha-screen" style="display:none;">
+        <h2>🎰 限定カードガチャ</h2>
+        
+        <!-- ガチャ切り替えタブ -->
+        <div class="tab-group">
+            <button class="tab-btn active" id="gacha-tab-world" onclick="switchGachaTab('world')">世界国旗</button>
+            <button class="tab-btn" id="gacha-tab-animal" onclick="switchGachaTab('animal')">動物</button>
+            <button class="tab-btn" id="gacha-tab-japan" onclick="switchGachaTab('japan')">都道府県</button>
+        </div>
+        
+        <p id="gacha-cost-info">単発: 10コイン / 10連: 100コイン</p>
+        
+        <div class="gacha-box">
+            <div id="gacha-animation" class="gacha-machine">🫙✨</div>
+            <div id="gacha-result" style="display:none; width: 100%;"></div>
+        </div>
+
+        <div class="gacha-btn-group">
+            <button id="draw-single-btn" onclick="drawGacha(1)" style="background-color:#f1c40f; color:#333;">単発ガチャ</button>
+            <button id="draw-multi-btn" onclick="drawGacha(10)" style="background-color:#e67e22; color:white;">🔥 10連ガチャ</button>
+        </div>
+        <button onclick="showSetup()" style="background-color:#7f8c8d; width:100%; margin-top:5px;">戻る</button>
+    </div>
+
+    <!-- 5. 図鑑画面 -->
+    <div id="book-screen" style="display:none;">
+        <h2>📕 コレクション図鑑</h2>
+        
+        <!-- 図鑑切り替えタブ -->
+        <div class="tab-group">
+            <button class="tab-btn active" id="book-tab-world" onclick="switchBookTab('world')">世界国旗</button>
+            <button class="tab-btn" id="book-tab-animal" onclick="switchBookTab('animal')">動物</button>
+            <button class="tab-btn" id="book-tab-japan" onclick="switchBookTab('japan')">都道府県</button>
+        </div>
+
+        <div class="book-stats" id="book-stats">集めた枚数: 0 / 50</div>
+        <div class="book-grid" id="book-grid"></div>
+        
+        <button onclick="showSetup()" style="background-color:#7f8c8d; width:100%; margin-top:15px;">戻る</button>
+    </div>
+</div>
+
+<script>
+    // データ定義
+    const database = {
+        world: [
+            { name: "日本", code: "jp", hint: "アジアの東にある島国。首都は東京。", rarity: "UR", type: "img" },
+            { name: "アメリカ", code: "us", hint: "50の州からなる北米の国。星条旗。", rarity: "UR", type: "img" },
+            { name: "イギリス", code: "gb", hint: "ユニオンジャックとして有名な国旗。", rarity: "UR", type: "img" },
+            { name: "フランス", code: "fr", hint: "青・白・赤の三色旗。エッフェル塔。", rarity: "R", type: "img" },
+            { name: "ドイツ", code: "de", hint: "黒・赤・金の三色旗。ビールが有名。", rarity: "R", type: "img" },
+            { name: "イタリア", code: "it", hint: "緑・白・赤の三色旗。ピザの発祥地。", rarity: "R", type: "img" },
+            { name: "カナダ", code: "ca", hint: "中央にサトウカエデの葉が描かれています。", rarity: "R", type: "img" },
+            { name: "ブラジル", code: "br", hint: "緑の地に黄色のひし形。サッカー大国。", rarity: "R", type: "img" },
+            { name: "ロシア", code: "ru", hint: "白・青・赤の三色旗。面積世界最大。", rarity: "C", type: "img" },
+            { name: "スペイン", code: "es", hint: "赤・黄・赤。闘牛やフラメンコ。", rarity: "C", type: "img" },
+            { name: "タイ", code: "th", hint: "赤・白・青・白・赤。首都はバンコク。", rarity: "C" , type: "img"},
+            { name: "スイス", code: "ch", hint: "赤地に白い十字。正方形の珍しい国旗。", rarity: "UR", type: "img" },
+            { name: "韓国", code: "kr", hint: "白地に太極旗。キムチが有名。", rarity: "C", type: "img" },
+            { name: "中国", code: "cn", hint: "大きな星1つと小さな星4つの五星紅旗。", rarity: "C", type: "img" },
+            { name: "エジプト", code: "eg", hint: "赤・白・黒。ピラミッドがある国。", rarity: "C", type: "img" }
+        ],
+        animal: [
+            { name: "ライオン", code: "🦁", hint: "百獣の王と呼ばれる、たてがみが特徴の動物。", rarity: "UR", type: "emoji" },
+            { name: "ジャイアントパンダ", code: "🐼", hint: "白黒模様。竹やササが大好物。", rarity: "UR", type: "emoji" },
+            { name: "ティラノサウルス", code: "🦖", hint: "史上最強と言われる、巨大な肉食恐竜。", rarity: "UR", type: "emoji" },
+            { name: "アジアゾウ", code: "🐘", hint: "陸上で最も大きな体と長い鼻を持つ動物。", rarity: "R", type: "emoji" },
+            { name: "キリン", code: "🦒", hint: "首がとても長く、高い木の葉を食べる。", rarity: "R", type: "emoji" },
+            { name: "ゴリラ", code: "🦍", hint: "知能が高く、胸を叩くドラミングを行う。", rarity: "R", type: "emoji" },
+            { name: "チーター", code: "🐆", hint: "地上で最も速く走ることができる猛獣。", rarity: "R", type: "emoji" },
+            { name: "ハンドウイルカ", code: "🐬", hint: "海の高い知能を持つ哺乳類。ジャンプが得意。", rarity: "R", type: "emoji" },
+            { name: "ニホンザル", code: "🐒", hint: "温泉に入る姿でも有名な、日本の固有種。", rarity: "C", type: "emoji" },
+            { name: "イヌ", code: "🐕", hint: "人間の最古の相棒と言われるペット。", rarity: "C", type: "emoji" },
+            { name: "ネコ", code: "🐈", hint: "自由気ままで足音が静かな愛玩動物。", rarity: "C", type: "emoji" },
+            { name: "ウサギ", code: "🐇", hint: "長い耳と、跳ねるように進む姿が特徴。", rarity: "C", type: "emoji" },
+            { name: "ニワトリ", code: "🐓", hint: "朝に「コケコッコー」と鳴く家禽。", rarity: "C", type: "emoji" },
+            { name: "カエル", code: "🐸", hint: "オタマジャクシから成長する両生類。", rarity: "C", type: "emoji" },
+            { name: "ペンギン", code: "🐧", hint: "南半球に多く生息する、空を飛べない鳥類。", rarity: "C", type: "emoji" }
+        ],
+        japan: [
+            { name: "東京都", code: "🗼", hint: "日本の首都。スカイツリーや雷門がある。", rarity: "UR", type: "emoji" },
+            { name: "北海道", code: "🦀", hint: "日本最北の広大な都道府県。時計台やカニ。", rarity: "UR", type: "emoji" },
+            { name: "沖縄県", code: "🌺", hint: "日本最南端の島々。シーサーや美しいビーチ。", rarity: "UR", type: "emoji" },
+            { name: "京都府", code: "⛩️", hint: "金閣寺や清水寺など、歴史的建造物が多い古都。", rarity: "R", type: "emoji" },
+            { name: "大阪府", code: "🐙", hint: "くいだおれの街。たこ焼きや道頓堀が有名。", rarity: "R", type: "emoji" },
+            { name: "愛知県", code: "🏯", hint: "名古屋城の金のシャチホコや、自動車産業の街。", rarity: "R", type: "emoji" },
+            { name: "福岡県", code: "🍜", hint: "博多ラーメンや明太子、屋台文化が有名。", rarity: "R", type: "emoji" },
+            { name: "神奈川県", code: "🚢", hint: "横浜中華街や、みなとみらいがある港町。", rarity: "R", type: "emoji" },
+            { name: "青森県", code: "🍎", hint: "りんごの生産量が日本一。ねぶた祭り。", rarity: "C", type: "emoji" },
+            { name: "静岡県", code: "🗻", hint: "富士山の南側に位置し、お茶の生産が盛ん。", rarity: "C", type: "emoji" },
+            { name: "香川県", code: "🥢", hint: "「うどん県」という名でも知られる日本一小さな県。", rarity: "C", type: "emoji" },
+            { name: "奈良県", code: "🦌", hint: "大仏様や、公園にたくさんの鹿がいる県。", rarity: "C", type: "emoji" },
+            { name: "広島県", code: "🍁", hint: "厳島神社や、お好み焼き、もみじ饅頭が有名。", rarity: "C", type: "emoji" },
+            { name: "新潟県", code: "🌾", hint: "米どころとして有名で、日本酒の製造も盛ん。", rarity: "C", type: "emoji" },
+            { name: "長崎県", code: "カステラ", hint: "ハウステンボスやカステラ、ちゃんぽんが有名。", rarity: "C", type: "text" }
+        ]
+    };
+
+    let currentQuestions = [];
+    let wrongQuestions = [];
+    let isReviewMode = false;
+    let currentQuestionIndex = 0;
+    let score = 0;
+    let currentEarnedCoins = 0;
+    let answered = false;
+    let selectedMode = "normal";
+    let selectedGenre = "world";
+    
+    let activeGachaTab = "world";
+    let activeBookTab = "world";
+
+    let wallet = JSON.parse(localStorage.getItem('multi_quiz_wallet')) || { world: 0, animal: 0, japan: 0 };
+    let collections = JSON.parse(localStorage.getItem('multi_quiz_collections')) || { world: [], animal: [], japan: [] };
+
+    updateCoinDisplays();
+
+    function shuffle(array) {
+        for (let i = array.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [array[i], array[j]] = [array[j], array[i]];
+        }
+        return array;
+    }
+
+    function updateCoinDisplays() {
+        // 小数点第1位まで綺麗に表示
+        document.getElementById('coin-world-txt').innerText = Number(wallet.world).toFixed(1).replace('.0', '');
+        document.getElementById('coin-animal-txt').innerText = Number(wallet.animal).toFixed(1).replace('.0', '');
+        document.getElementById('coin-japan-txt').innerText = Number(wallet.japan).toFixed(1).replace('.0', '');
+
+        const currentCoins = wallet[activeGachaTab];
+        document.getElementById('draw-single-btn').disabled = currentCoins < 10;
+        document.getElementById('draw-multi-btn').disabled = currentCoins < 100;
+    }
+
+    function earnCoin(genre, amount = 10) {
+        wallet[genre] = Math.round((wallet[genre] + amount) * 10) / 10;
+        currentEarnedCoins = Math.round((currentEarnedCoins + amount) * 10) / 10;
+        localStorage.setItem('multi_quiz_wallet', JSON.stringify(wallet));
+        updateCoinDisplays();
+
+        const container = document.getElementById('quiz-container');
+        const popCoin = document.createElement('div');
+        popCoin.className = 'coin-pop';
+        
+        let symbol = genre === 'world' ? '🪙' : genre === 'animal' ? '🐾' : '🗾';
+        popCoin.innerText = `${symbol}+${amount}`;
+        if(genre === 'world') popCoin.style.color = '#f1c40f';
+        if(genre === 'animal') popCoin.style.color = '#2ecc71';
+        if(genre === 'japan') popCoin.style.color = '#e74c3c';
+
+        container.appendChild(popCoin);
+        setTimeout(() => { popCoin.remove(); }, 800);
+    }
+
+    function showSetup() {
+        document.getElementById('result-screen').style.display = 'none';
+        document.getElementById('gacha-screen').style.display = 'none';
+        document.getElementById('book-screen').style.display = 'none';
+        document.getElementById('game-screen').style.display = 'none';
+        document.getElementById('setup-screen').style.display = 'block';
+    }
+
+    function startGame() {
+        selectedGenre = document.querySelector('input[name="quiz-genre"]:checked').value;
+        selectedMode = document.querySelector('input[name="mode"]:checked').value;
+        let qCountInput = parseInt(document.getElementById('q-count').value) || 10;
+
+        let sourceList = database[selectedGenre];
+        let shuffled = shuffle([...sourceList]);
+        currentQuestions = shuffled.slice(0, Math.min(qCountInput, sourceList.length));
+        
+        wrongQuestions = [];
+        isReviewMode = false;
+        currentQuestionIndex = 0;
+        score = 0;
+        currentEarnedCoins = 0;
+
+        document.getElementById('setup-screen').style.display = 'none';
+        document.getElementById('game-screen').style.display = 'block';
+        loadQuestion();
+    }
+
+    // 🛑 警告付きリタイア機能
+    function quitGame() {
+        if (confirm("⚠️ 警告\n本当にクイズを途中で終了してタイトルに戻りますか？\n（これまでに獲得したコインは保存されています）")) {
+            showSetup();
+        }
+    }
+
+    function loadQuestion() {
+        answered = false;
+        const q = currentQuestions[currentQuestionIndex];
+        const modeText = selectedMode === "hard" ? "【ハード】" : "【10択】";
+        const titleText = isReviewMode ? "🔄 復習" : "📝 本番";
+        
+        let genreName = selectedGenre === 'world' ? '世界国旗' : selectedGenre === 'animal' ? '動物' : '都道府県';
+        document.getElementById('status').innerText = `${titleText} [${genreName}] ${modeText} 問 ${currentQuestionIndex + 1} / ${currentQuestions.length}`;
+        
+        const visualBox = document.getElementById('quiz-visual');
+        const flagImg = document.getElementById('flag-img');
+        
+        if (selectedGenre === 'world' && q.type === 'img') {
+            visualBox.style.display = 'none';
+            flagImg.style.display = 'block';
+            flagImg.src = `https://flagcdn.com/256x192/${q.code}.png`;
+        } else {
+            flagImg.style.display = 'none';
+            visualBox.style.display = 'block';
+            visualBox.innerText = q.code;
+        }
+
+        // 各種お助けボタンを初期化
+        document.getElementById('hint-text').style.display = 'none';
+        document.getElementById('hint-text').innerHTML = '';
+        document.getElementById('hint-btn').style.display = 'block';
+        document.getElementById('hint2-btn').style.display = 'none';
+        document.getElementById('skip-btn').style.display = 'block';
+        document.getElementById('giveup-btn').style.display = 'block';
+        document.getElementById('quit-btn').style.display = 'block';
+        document.getElementById('next-btn').style.display = 'none';
+        document.getElementById('answer-result-msg').innerText = '';
+
+        if (selectedMode === "normal") {
+            document.getElementById('options-container').style.display = 'grid';
+            document.getElementById('hard-container').style.display = 'none';
+            generateOptions(q);
+        } else {
+            document.getElementById('options-container').style.display = 'none';
+            document.getElementById('hard-container').style.display = 'block';
+            const inputField = document.getElementById('answer-input');
+            inputField.value = ''; inputField.disabled = false;
+            document.getElementById('submit-btn').disabled = false;
+        }
+    }
+
+    function generateOptions(currentQuestion) {
+        let options = [currentQuestion];
+        let remaining = database[selectedGenre].filter(c => c.name !== currentQuestion.name);
+        remaining = shuffle(remaining);
+        
+        let targetCount = Math.min(9, remaining.length);
+        for (let i = 0; i < targetCount; i++) {
+            options.push(remaining[i]);
+        }
+        options = shuffle(options);
+
+        const container = document.getElementById('options-container');
+        container.innerHTML = '';
+        options.forEach(opt => {
+            const btn = document.createElement('button');
+            btn.innerText = opt.name;
+            btn.onclick = () => checkNormalAnswer(opt, currentQuestion, btn);
+            container.appendChild(btn);
+        });
+    }
+
+    // ⚠️ 警告付きヒント1機能
+    function showHint() {
+        if (confirm("💡 確認\n第1のヒントを表示しますか？")) {
+            const q = currentQuestions[currentQuestionIndex];
+            const hintText = document.getElementById('hint-text');
+            hintText.innerHTML = `<strong>【ヒント1】</strong> ${q.hint}`;
+            hintText.style.display = 'block';
+            document.getElementById('hint-btn').style.display = 'none';
+            document.getElementById('hint2-btn').style.display = 'block'; // 第2ヒント解放
+        }
+    }
+
+    // ⚠️ 警告付きヒント2機能（最初の1文字を教える）
+    function showHint2() {
+        if (confirm("🔥 確認\n第2のヒント（答えの最初の1文字）を表示しますか？")) {
+            const q = currentQuestions[currentQuestionIndex];
+            const hintText = document.getElementById('hint-text');
+            hintText.innerHTML += `<br><br><strong>【ヒント2】</strong> 最初の1文字は 🔴『 <strong>${q.name.charAt(0)}</strong> 』です！`;
+            document.getElementById('hint2-btn').style.display = 'none';
+        }
+    }
+
+    // ⚠️ 警告付きスキップ機能
+    function skipQuestion() {
+        if (confirm("⏩ 確認\nこの問題をスキップして次の問題に進みますか？\n（コインは獲得できません）")) {
+            const q = currentQuestions[currentQuestionIndex];
+            if (!wrongQuestions.some(c => c.name === q.name)) wrongQuestions.push(q); // スキップも復習対象へ
+            
+            if (currentQuestionIndex < currentQuestions.length - 1) {
+                currentQuestionIndex++;
+                loadQuestion();
+            } else {
+                showFinalResult();
+            }
+        }
+    }
+
+    // ⚠️ 警告付き答えを見る機能（コイン0.1に減少）
+    function revealAnswer() {
+        if (confirm("👁️ 警告\n答えを表示しますか？\n※答えを見ると、この問題の獲得コインは「0.1」になります。")) {
+            answered = true;
+            const q = currentQuestions[currentQuestionIndex];
+            
+            // 操作ボタン・入力をロック
+            hideControlButtons();
+            if (selectedMode === "normal") {
+                document.querySelectorAll('#options-container button').forEach(btn => {
+                    btn.disabled = true;
+                    if (btn.innerText === q.name) btn.classList.add('correct');
+                });
+            } else {
+                const inputField = document.getElementById('answer-input');
+                inputField.disabled = true;
+                document.getElementById('submit-btn').disabled = true;
+            }
+
+            document.getElementById('answer-result-msg').innerHTML = `<span style='color:#f39c12;'>👁️ 答えを見ました。</span> 正解は「<strong>${q.name}</strong>」`;
+            earnCoin(selectedGenre, 0.1); // コイン0.1付与
+            showNextOrResult();
+        }
+    }
+
+    function hideControlButtons() {
+        document.getElementById('hint-btn').style.display = 'none';
+        document.getElementById('hint2-btn').style.display = 'none';
+        document.getElementById('skip-btn').style.display = 'none';
+        document.getElementById('giveup-btn').style.display = 'none';
+        document.getElementById('quit-btn').style.display = 'none';
+    }
+
+    function checkNormalAnswer(selectedOpt, correctOpt, selectedBtn) {
+        if (answered) return;
+        answered = true;
+        hideControlButtons();
+        
+        document.querySelectorAll('#options-container button').forEach(btn => {
+            btn.disabled = true;
+            if (btn.innerText === correctOpt.name) btn.classList.add('correct');
+        });
+
+        if (selectedOpt.name === correctOpt.name) {
+            score++;
+            document.getElementById('answer-result-msg').innerHTML = "<span style='color:#2ecc71;'>⭕ 正解！</span>";
+            earnCoin(selectedGenre, 10);
+        } else {
+            selectedBtn.classList.add('incorrect');
+            document.getElementById('answer-result-msg').innerHTML = `<span style='color:#e74c3c;'>❌ 不正解！</span> 正解は「${correctOpt.name}」`;
+            if (!wrongQuestions.some(c => c.name === correctOpt.name)) wrongQuestions.push(correctOpt);
+        }
+        showNextOrResult();
+    }
+
+    function checkHardAnswer() {
+        if (answered) return;
+        const inputField = document.getElementById('answer-input');
+        const userAnswer = inputField.value.trim();
+        if (!userAnswer) return alert("答えを入力してください！");
+
+        answered = true;
+        hideControlButtons();
+        
+        const q = currentQuestions[currentQuestionIndex];
+        inputField.disabled = true;
+        document.getElementById('submit-btn').disabled = true;
+
+        if (userAnswer === q.name) {
+            score++;
+            document.getElementById('answer-result-msg').innerHTML = "<span style='color:#2ecc71;'>⭕ 正解！</span>";
+            earnCoin(selectedGenre, 10);
+        } else {
+            document.getElementById('answer-result-msg').innerHTML = `<span style='color:#e74c3c;'>❌ 不正解！</span><br>正解は: <strong>${q.name}</strong>`;
+            if (!wrongQuestions.some(c => c.name === q.name)) wrongQuestions.push(q);
+        }
+        showNextOrResult();
+    }
+
+    function showNextOrResult() {
+        if (currentQuestionIndex < currentQuestions.length - 1) {
+            document.getElementById('next-btn').style.display = 'block';
+        } else {
+            setTimeout(showFinalResult, 2000);
+        }
+    }
+
+    function nextQuestion() { currentQuestionIndex++; loadQuestion(); }
+
+    function showFinalResult() {
+        document.getElementById('game-screen').style.display = 'none';
+        document.getElementById('result-screen').style.display = 'block';
+        const resultMsg = document.getElementById('result-message');
+        
+        let roundedEarned = Number(currentEarnedCoins).toFixed(1).replace('.0', '');
+        let msg = `クイズ終了！<br>成績: ${currentQuestions.length}問中 ${score}問 正解！<br>💰 獲得コイン: <strong>+${roundedEarned}</strong><br><br>`;
+        
+        if (wrongQuestions.length > 0) {
+            msg += `⚠️ スキップまたは間違えた問題が <strong>${wrongQuestions.length}問</strong> あります。`;
+            document.getElementById('review-btn').style.display = 'block';
+        } else {
+            msg += "🎉 パーフェクト！素晴らしい！";
+            document.getElementById('review-btn').style.display = 'none';
+        }
+        resultMsg.innerHTML = msg;
+    }
+
+    function startReview() {
+        currentQuestions = shuffle([...wrongQuestions]); wrongQuestions = [];
+        isReviewMode = true; currentQuestionIndex = 0; score = 0; currentEarnedCoins = 0;
+        document.getElementById('result-screen').style.display = 'none';
+        document.getElementById('game-screen').style.display = 'block';
+        loadQuestion();
+    }
+
+    /* ==== ガチャ画面ロジック ==== */
+    function showGachaScreen() {
+        document.getElementById('setup-screen').style.display = 'none';
+        document.getElementById('gacha-screen').style.display = 'block';
+        switchGachaTab(activeGachaTab);
+    }
+
+    function switchGachaTab(tab) {
+        activeGachaTab = tab;
+        document.querySelectorAll('#gacha-screen .tab-btn').forEach(btn => btn.classList.remove('active'));
+        document.getElementById(`gacha-tab-${tab}`).classList.add('active');
+        
+        let infoText = "世界国旗ガチャ";
+        if(tab === 'animal') infoText = "動物ガチャ";
+        if(tab === 'japan') infoText = "都道府県ガチャ";
+        document.getElementById('gacha-cost-info').innerText = `${infoText} (単発: 10枚 / 10連: 100枚)`;
+        
+        document.getElementById('gacha-result').style.display = 'none';
+        const anim = document.getElementById('gacha-animation');
+        anim.style.display = 'block'; anim.innerText = '🫙✨';
+        updateCoinDisplays();
+    }
+
+    function makeCardVisualHtml(card) {
+        if (card.type === 'img') {
+            return `<img src="https://flagcdn.com/256x192/${card.code}.png" alt="国旗">`;
+        } else {
+            return `<div class="card-visual">${card.code}</div>`;
+        }
+    }
+
+    function makeMiniCardVisualHtml(card) {
+        if (card.type === 'img') {
+            return `<img src="https://flagcdn.com/256x192/${card.code}.png" alt="国旗">`;
+        } else {
+            return `<div class="multi-card-visual">${card.code}</div>`;
+        }
+    }
+
+    function drawGacha(count) {
+        const cost = count * 10;
+        if (wallet[activeGachaTab] < cost) return alert("対象のガチャコインが足りません！対応するクイズで貯めてね。");
+        
+        wallet[activeGachaTab] = Math.round((wallet[activeGachaTab] - cost) * 10) / 10;
+        localStorage.setItem('multi_quiz_wallet', JSON.stringify(wallet));
+        updateCoinDisplays();
+
+        const anim = document.getElementById('gacha-animation');
+        const resultDiv = document.getElementById('gacha-result');
+        
+        document.getElementById('draw-single-btn').disabled = true;
+        document.getElementById('draw-multi-btn').disabled = true;
+        resultDiv.style.display = 'none';
+        anim.style.display = 'block';
+        anim.innerText = count === 10 ? '🌀 10連ガチャ高速回転中 🌀' : '🌀 ガチャ回転中 🌀';
+
+        let pool = database[activeGachaTab];
+
+        setTimeout(() => {
+            anim.style.display = 'none';
+            let resultsHtml = '';
+            
+            if (count === 1) {
+                const won = pool[Math.floor(Math.random() * pool.length)];
+                if (!collections[activeGachaTab].includes(won.name)) collections[activeGachaTab].push(won.name);
+                
+                let rLabel = "コモン", rClass = "rare-common";
+                if(won.rarity === "R") { rLabel = "レア"; rClass = "rare-rare"; }
+                if(won.rarity === "UR") { rLabel = "ウルトラレア"; rClass = "rare-ur"; }
+
+                resultsHtml = `
+                    <div style="font-weight:bold; color:#e67e22; margin-bottom:10px;">カードをゲット！</div>
+                    <div class="card ${rClass}">
+                        <span class="rarity">${rLabel}</span>
+                        ${makeCardVisualHtml(won)}
+                        <div class="card-name">${won.name}</div>
+                    </div>
+                `;
+            } else {
+                resultsHtml = `<div style="font-weight:bold; color:#e67e22; margin-bottom:5px;">🌟 10連結果 🌟</div><div class="multi-result-grid">`;
+                for (let i = 0; i < 10; i++) {
+                    const won = pool[Math.floor(Math.random() * pool.length)];
+                    if (!collections[activeGachaTab].includes(won.name)) collections[activeGachaTab].push(won.name);
+                    
+                    let badge = '<span class="badge-c">コモン</span>';
+                    let borderStyle = "border: 1px solid #bdc3c7;";
+                    if(won.rarity === "R") {
+                        badge = '<span class="badge-r">レア</span>';
+                        borderStyle = "border: 2px solid #3498db; background:#f0f8ff;";
+                    } else if(won.rarity === "UR") {
+                        badge = '<span class="badge-ur">超レア</span>';
+                        borderStyle = "border: 2px solid #e74c3c; background:#fff5f5;";
+                    }
+                    resultsHtml += `
+                        <div class="multi-card-item" style="${borderStyle}">
+                            ${makeMiniCardVisualHtml(won)}
+                            <div style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; margin-bottom:2px;">${won.name}</div>
+                            ${badge}
+                        </div>
+                    `;
+                }
+                resultsHtml += `</div>`;
+            }
+
+            localStorage.setItem('multi_quiz_collections', JSON.stringify(collections));
+            resultDiv.innerHTML = resultsHtml;
+            resultDiv.style.display = 'block';
+            updateCoinDisplays();
+        }, 1000);
+    }
+
+    /* ==== 図鑑画面ロジック ==== */
+    function showBookScreen() {
+        document.getElementById('setup-screen').style.display = 'none';
+        document.getElementById('book-screen').style.display = 'block';
+        switchBookTab(activeBookTab);
+    }
+
+    function switchBookTab(tab) {
+        activeBookTab = tab;
+        document.querySelectorAll('#book-screen .tab-btn').forEach(btn => btn.classList.remove('active'));
+        document.getElementById(`book-tab-${tab}`).classList.add('active');
+        
+        const grid = document.getElementById('book-grid');
+        grid.innerHTML = '';
+        
+        let pool = database[tab];
+        let ownedList = collections[tab];
+        document.getElementById('book-stats').innerText = `集めた枚数: ${ownedList.length} / ${pool.length}`;
+
+        pool.forEach(c => {
+            const item = document.createElement('div');
+            const hasCard = ownedList.includes(c.name);
+            
+            if (hasCard) {
+                let rStyle = "border: 2px solid #7f8c8d;";
+                if(c.rarity === "R") rStyle = "border: 2px solid #3498db; background:#f0f8ff;";
+                if(c.rarity === "UR") rStyle = "border: 2px solid #e74c3c; background:#fff5f5; font-weight:bold;";
+                
+                item.className = 'book-item';
+                item.style = rStyle;
+                
+                let vHtml = c.type === 'img' ? `<img src="https://flagcdn.com/256x192/${c.code}.png" alt="国旗">` : `<div class="book-visual">${c.code}</div>`;
+                item.innerHTML = `${vHtml}<div>${c.name}</div><span style="font-size:8px; opacity:0.6;">[${c.rarity}]</span>`;
+            } else {
+                item.className = 'book-item locked';
+                let vHtml = c.type === 'img' ? `<img src="https://flagcdn.com/256x192/${c.code}.png" alt="ロック">` : `<div class="book-visual">❓</div>`;
+                item.innerHTML = `${vHtml}<div>？？？</div>`;
+            }
+            grid.appendChild(item);
+        });
+    }
+</script>
+
+</body>
+</html>
