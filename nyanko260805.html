@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>本家にゃんこ大戦争 - 日本編(1〜3章報酬・ぶんぶん4倍版)</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body { margin: 0; padding: 0; background: #222; font-family: sans-serif; overflow: hidden; color: white; }
+    #game-container { width: 100vw; height: 100vh; display: flex; flex-direction: column; }
+    #top-bar {
+      height: 40px; background: #111; display: flex; justify-content: space-around;
+      align-items: center; font-weight: bold; font-size: 0.8rem; border-bottom: 2px solid #444;
+    }
+    
+    /* マップ選択画面 */
+    #map-screen {
+      height: calc(100% - 40px); background: #2c3e50; display: flex;
+      flex-direction: column; padding: 10px; gap: 8px; overflow-y: auto;
+    }
+    .chapter-tabs { display: flex; gap: 5px; justify-content: center; margin-bottom: 5px; }
+    .btn-tab {
+      flex: 1; padding: 8px; background: #34495e; border: 2px solid #5d6d7e;
+      color: white; font-weight: bold; border-radius: 6px; cursor: pointer; text-align: center;
+    }
+    .btn-tab.active { background: #f39c12; border-color: #f1c40f; color: #000; }
+    .btn-tab.locked { opacity: 0.4; cursor: not-allowed; }
+
+    .stage-card {
+      background: #34495e; border: 2px solid #5d6d7e; border-radius: 8px;
+      padding: 10px 12px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .stage-card.cleared { border-color: #2ecc71; background: #27ae60; }
+    .stage-card.locked { opacity: 0.4; }
+    .btn-start {
+      background: #e67e22; border: none; color: white; padding: 6px 14px;
+      border-radius: 5px; font-weight: bold; cursor: pointer;
+    }
+
+    /* 戦闘画面 */
+    #battle-screen { display: none; height: calc(100% - 40px); flex-direction: column; }
+    canvas { width: 100%; height: 50%; background: #87CEEB; display: block; }
+    #ui { height: 50%; background: #333; display: flex; flex-direction: column; padding: 5px; gap: 4px; }
+    
+    .section-title { font-size: 0.7rem; text-align: center; color: #aaa; }
+    .slot-container { display: flex; gap: 5px; overflow-x: auto; padding: 2px 0; }
+    .btn {
+      min-width: 75px; height: 50px; background: #4CAF50; border: 2px solid #fff;
+      border-radius: 8px; color: white; font-size: 0.65rem; font-weight: bold;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      cursor: pointer; flex-shrink: 0;
+    }
+    .btn-ex { background: #E91E63; }
+    .btn-rare { background: #E67E22; }
+    .btn-uber { background: #9B59B6; }
+    .btn:disabled { background: #555; opacity: 0.5; border-color: #888; }
+    .btn-upgrade { background: #3498DB; font-size: 0.6rem; min-width: 80px; }
+
+    .bottom-actions { display: flex; gap: 5px; margin-top: auto; }
+    .btn-action {
+      flex: 1; border: 2px solid #FFF; border-radius: 8px; padding: 6px;
+      font-weight: bold; font-size: 0.75rem; cursor: pointer;
+    }
+    .btn-gacha { background: #F1C40F; color: #000; }
+    .btn-recover { background: #E74C3C; color: #FFF; }
+  </style>
+</head>
+<body>
+
+<div id="game-container">
+  <div id="top-bar">
+    <span id="energy-display" style="color: #FF5722;">統率力: 100/100</span>
+    <span id="xp-display" style="color: #2ECC71;">XP: 0</span>
+    <span id="catfood-display" style="color: #00FFFF;">ネコカン: 150</span>
+  </div>
+
+  <!-- マップ選択画面 -->
+  <div id="map-screen">
+    <div class="chapter-tabs">
+      <button class="btn-tab active" id="tab-ch1" onclick="switchChapter(1)">第1章</button>
+      <button class="btn-tab locked" id="tab-ch2" onclick="switchChapter(2)">第2章 🔒</button>
+      <button class="btn-tab locked" id="tab-ch3" onclick="switchChapter(3)">第3章 🔒</button>
+    </div>
+    
+    <div id="stage-list"></div>
+    
+    <div style="margin-top: 5px; display: flex; gap: 5px;">
+      <button class="btn-action btn-recover" onclick="recoverEnergy()">⚡ 統率力全回復 (30缶)</button>
+      <button class="btn-action btn-gacha" onclick="drawGacha()">🎰 レアガチャ (50缶)</button>
+    </div>
+  </div>
+
+  <!-- 戦闘画面 -->
+  <div id="battle-screen">
+    <div style="background: #222; text-align: center; font-size: 0.8rem; padding: 2px;" id="money-display">金: 0円</div>
+    <canvas id="canvas"></canvas>
+    
+    <div id="ui">
+      <div class="section-title">▼ 出撃スロット（タップで生産）</div>
+      <div class="slot-container" id="slot-container"></div>
+      
+      <div class="section-title">▼ パワーアップ（XP消費でLvUP）</div>
+      <div class="slot-container" id="upgrade-container"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+  canvas.width = canvas.clientWidth;
+  canvas.height = canvas.clientHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// プレイヤーデータ
+let money = 0;
+const maxMoney = 1000;
+let xp = 300;
+let catfood = 150;
+let energy = 100;
+const maxEnergy = 100;
+
+let currentChapter = 1;
+let chapterUnlocked = [true, false, false];
+
+// 【本家公式：日本編 全48ステージ順】
+const HONKE_STAGES = [
+  "長崎県", "佐賀県", "鹿児島県", "熊本県", "宮崎県", "大分県", "福岡県", "愛媛県",
+  "高知県", "徳島県", "香川県", "山口県", "広島県", "島根県", "鳥取県", "岡山県",
+  "兵庫県", "大阪府", "京都府", "滋賀県", "福井県", "石川県", "富山県", "岐阜県",
+  "愛知県", "三重県", "和歌山県", "奈良県", "静岡県", "山梨県", "長野県", "新潟県",
+  "群馬県", "埼玉県", "千葉県", "東京都", "神奈川県", "茨城県", "栃木県", "福島県",
+  "宮城県", "山形県", "秋田県", "岩手県", "青森県", "北海道", "沖縄県", "西表島"
+];
+
+function createChapterStages(chapterNum) {
+  const chapterMultipliers = [1.0, 1.5, 3.0]; 
+  const baseMult = chapterMultipliers[chapterNum - 1];
+
+  return HONKE_STAGES.map((name, index) => {
+    const stageNum = index + 1;
+    const isFinal = stageNum === HONKE_STAGES.length;
+    return {
+      chapter: chapterNum,
+      id: stageNum,
+      name: name,
+      cost: Math.min(100, (3 + chapterNum * 2) + Math.floor(stageNum * 1.5)),
+      multiplier: parseFloat((baseMult + (stageNum - 1) * 0.12).toFixed(2)),
+      rewardXp: (100 + stageNum * 80) * chapterNum,
+      isUnlocked: index === 0,
+      isCleared: false,
+      isBossStage: isFinal
+    };
+  });
+}
+
+const ALL_STAGES = {
+  1: createChapterStages(1),
+  2: createChapterStages(2),
+  3: createChapterStages(3)
+};
+
+let currentStage = null;
+
+// キャラクターマスタデータ
+const CHARA_DATA = {
+  builder:  { id: 'builder',  name: 'ネコビルダー', cost: 50,  hp: 50,  atk: 8,   speed: 1.6, emoji: '💪', rarity: '基本', level: 1, critRate: 0 },
+  wall:     { id: 'wall',     name: 'ゴムネコ',     cost: 150, hp: 280, atk: 3,   speed: 0.7, emoji: '🧱', rarity: '基本', level: 1, critRate: 0 },
+  dragon:   { id: 'dragon',   name: 'ネコキングドラゴン', cost: 300, hp: 150, atk: 45,  speed: 1.2, emoji: '🐉', rarity: '基本', level: 1, critRate: 0 },
+  moneko:   { id: 'moneko',   name: 'もねこ',       cost: 148, hp: 180, atk: 60,  speed: 0.8, emoji: '🎤', rarity: 'EX',   level: 1, critRate: 0.15 }, // 第1章報酬
+  valkyrie: { id: 'valkyrie', name: 'ネコヴァルキリー', cost: 500, hp: 350, atk: 90,  speed: 1.8, emoji: '⚔️', rarity: 'EX',   level: 1, critRate: 0 },    // 第2章報酬
+  bahamut:  { id: 'bahamut',  name: 'ネコムート',   cost: 850, hp: 500, atk: 250, speed: 0.6, emoji: '🐲', rarity: 'EX',   level: 1, critRate: 0 },    // 第3章報酬
+  paris:    { id: 'paris',    name: 'ネコエステ',   cost: 200, hp: 110, atk: 25,  speed: 1.1, emoji: '👠', rarity: 'レア', level: 1, critRate: 0 },
+  swimmer:  { id: 'swimmer',  name: 'ネコバタフライ', cost: 250, hp: 140, atk: 35,  speed: 2.2, emoji: '🏊', rarity: '激レア', level: 1, critRate: 0 },
+  jizou:    { id: 'jizou',    name: 'かさじぞう',   cost: 180, hp: 160, atk: 40,  speed: 1.5, emoji: '🗿', rarity: '超激レア', level: 1, critRate: 0 }
+};
+
+let unlockedCharas = [CHARA_DATA.builder, CHARA_DATA.wall, CHARA_DATA.dragon];
+
+class Castle {
+  constructor(x, isPlayer, isBoss, chapter) {
+    this.x = x;
+    const hpMult = chapter === 3 ? 3.0 : chapter;
+    this.maxHp = isBoss ? (5000 * hpMult) : (1200 * (chapter === 3 ? 1.5 : 1.0));
+    this.hp = this.maxHp;
+    this.isPlayer = isPlayer;
+  }
+  draw() {
+    const y = canvas.height - 80;
+    ctx.fillStyle = this.isPlayer ? '#4169E1' : '#B22222';
+    ctx.fillRect(this.x - 20, y, 40, 60);
+
+    const barWidth = 50;
+    ctx.fillStyle = 'red';
+    ctx.fillRect(this.x - 25, y - 12, barWidth, 6);
+    ctx.fillStyle = 'green';
+    ctx.fillRect(this.x - 25, y - 12, (Math.max(0, this.hp) / this.maxHp) * barWidth, 6);
+  }
+}
+
+class Unit {
+  constructor(x, chara, isPlayer, multiplier = 1.0) {
+    this.x = x;
+    this.speed = chara.speed;
+    const lvlMultiplier = isPlayer ? (1 + (chara.level - 1) * 0.2) : multiplier;
+    this.hp = Math.floor(chara.hp * lvlMultiplier);
+    this.maxHp = this.hp;
+    this.atk = Math.floor(chara.atk * lvlMultiplier);
+    this.isPlayer = isPlayer;
+    this.emoji = chara.emoji;
+    this.cooldown = 0;
+    this.xpReward = chara.xpReward || 20;
+    this.critRate = chara.critRate || 0;
+  }
+
+  update(targets, castle) {
+    if (this.cooldown > 0) this.cooldown--;
+
+    let target = null;
+    for (let t of targets) {
+      if (this.isPlayer && t.x <= this.x + 28 && t.x > this.x) { target = t; break; }
+      else if (!this.isPlayer && t.x >= this.x - 28 && t.x < this.x) { target = t; break; }
+    }
+
+    if (!target) {
+      if (this.isPlayer && castle.x <= this.x + 28) target = castle;
+      else if (!this.isPlayer && castle.x >= this.x - 28) target = castle;
+    }
+
+    if (target) {
+      if (this.cooldown === 0) {
+        let finalAtk = this.atk;
+        if (this.critRate > 0 && Math.random() < this.critRate) {
+          finalAtk *= 2;
+        }
+        target.hp -= finalAtk;
+        this.cooldown = 38;
+      }
+    } else {
+      this.x += this.isPlayer ? this.speed : -this.speed;
+    }
+  }
+
+  draw() {
+    const y = canvas.height - 25;
+    ctx.font = '24px serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(this.emoji, this.x, y);
+
+    ctx.fillStyle = 'green';
+    ctx.fillRect(this.x - 12, y - 26, (Math.max(0, this.hp) / this.maxHp) * 24, 3);
+  }
+}
+
+let playerCastle, enemyCastle, cats, dogs, gameOver, enemyTimer, isBattleActive = false;
+
+function switchChapter(ch) {
+  if (!chapterUnlocked[ch - 1]) {
+    alert(`第${ch}章はまだ解放されていません！（前章の西表島をクリアしてください）`);
+    return;
+  }
+  currentChapter = ch;
+  
+  for (let i = 1; i <= 3; i++) {
+    const tab = document.getElementById(`tab-ch${i}`);
+    tab.className = `btn-tab ${!chapterUnlocked[i-1] ? 'locked' : ''} ${i === ch ? 'active' : ''}`;
+    tab.innerText = `第${i}章${!chapterUnlocked[i-1] ? ' 🔒' : ''}`;
+  }
+  
+  renderMap();
+}
+
+function renderMap() {
+  const list = document.getElementById('stage-list');
+  list.innerHTML = '';
+  
+  const currentStageList = ALL_STAGES[currentChapter];
+  
+  currentStageList.forEach(stg => {
+    const card = document.createElement('div');
+    card.className = `stage-card ${stg.isCleared ? 'cleared' : ''} ${!stg.isUnlocked ? 'locked' : ''}`;
+    
+    let bossLabel = stg.isBossStage ? (currentChapter === 3 ? '🔥[ぶんぶん先生(4倍)]' : '🔥[ボス]') : '';
+    
+    card.innerHTML = `
+      <div>
+        <strong>${stg.id}. ${stg.name}</strong> ${bossLabel} ${stg.isCleared ? '✓' : ''}<br>
+        <small style="color: #ddd;">統率力: ${stg.cost} | 報酬: ${stg.rewardXp}XP</small>
+      </div>
+      ${stg.isUnlocked ? `<button class="btn-start" onclick="startStage(${stg.id})">出撃</button>` : '<small>未解放</small>'}
+    `;
+    list.appendChild(card);
+  });
+}
+
+function startStage(stageId) {
+  const stg = ALL_STAGES[currentChapter].find(s => s.id === stageId);
+  if (energy < stg.cost) {
+    alert(`統率力が足りません！（必要: ${stg.cost}）`);
+    return;
+  }
+  
+  energy -= stg.cost;
+  currentStage = stg;
+  isBattleActive = true;
+  
+  document.getElementById('map-screen').style.display = 'none';
+  document.getElementById('battle-screen').style.display = 'flex';
+  resize();
+  
+  playerCastle = new Castle(30, true, false, currentChapter);
+  enemyCastle = new Castle(canvas.width - 30, false, stg.isBossStage, currentChapter);
+  cats = [];
+  dogs = [];
+  money = 0;
+  enemyTimer = 0;
+  gameOver = false;
+  renderUI();
+}
+
+function spawnCat(charaId) {
+  if (!isBattleActive || gameOver) return;
+  const chara = CHARA_DATA[charaId];
+  if (money >= chara.cost) {
+    money -= chara.cost;
+    cats.push(new Unit(50, chara, true));
+  }
+}
+
+function upgradeCat(charaId) {
+  const chara = CHARA_DATA[charaId];
+  const cost = chara.level * 100;
+  if (xp >= cost) {
+    xp -= cost;
+    chara.level += 1;
+    renderUI();
+  }
+}
+
+function recoverEnergy() {
+  if (energy >= maxEnergy) return alert('統率力はすでに満タンです！');
+  if (catfood < 30) return alert('ネコカンが足りません！');
+  catfood -= 30;
+  energy = maxEnergy;
+  updateTopBar();
+}
+
+function drawGacha() {
+  if (catfood < 50) return alert('ネコカンが足りません！');
+  catfood -= 50;
+  
+  // レアガチャプール（EXキャラは排出されません）
+  const rand = Math.random();
+  let pool = rand < 0.5 ? [CHARA_DATA.paris] : (rand < 0.8 ? [CHARA_DATA.swimmer] : [CHARA_DATA.jizou]);
+  const result = pool[Math.floor(Math.random() * pool.length)];
+  
+  if (!unlockedCharas.some(c => c.id === result.id)) {
+    unlockedCharas.push(result);
+    alert(`🎉 ガチャ結果:\n【${result.rarity}】${result.name} (${result.emoji}) を入手！`);
+  } else {
+    xp += 300;
+    alert(`🎰 ガチャ結果:\n【${result.rarity}】${result.name} (${result.emoji})\n(重複のため 300 XP に変換)`);
+  }
+  updateTopBar();
+  renderUI();
+}
+
+function renderUI() {
+  const slotContainer = document.getElementById('slot-container');
+  slotContainer.innerHTML = '';
+  const upgradeContainer = document.getElementById('upgrade-container');
+  upgradeContainer.innerHTML = '';
+  
+  unlockedCharas.forEach(chara => {
+    let rarityClass = chara.rarity === 'EX' ? 'btn-ex' : ((chara.rarity === 'レア' || chara.rarity === '激レア') ? 'btn-rare' : (chara.rarity === '超激レア' ? 'btn-uber' : ''));
+
+    const btn = document.createElement('button');
+    btn.className = `btn ${rarityClass}`;
+    btn.id = `btn-${chara.id}`;
+    btn.innerHTML = `${chara.emoji} ${chara.name}<br>Lv.${chara.level}<br>￥${chara.cost}`;
+    btn.onclick = () => spawnCat(chara.id);
+    slotContainer.appendChild(btn);
+
+    const upBtn = document.createElement('button');
+    const upCost = chara.level * 100;
+    upBtn.className = `btn btn-upgrade`;
+    upBtn.id = `up-${chara.id}`;
+    upBtn.innerHTML = `強化 ${chara.emoji}<br>Lv.${chara.level}→${chara.level + 1}<br>${upCost} XP`;
+    upBtn.onclick = () => upgradeCat(chara.id);
+    upgradeContainer.appendChild(upBtn);
+  });
+}
+
+function updateTopBar() {
+  document.getElementById('energy-display').innerText = `統率力: ${energy}/${maxEnergy}`;
+  document.getElementById('xp-display').innerText = `XP: ${xp}`;
+  document.getElementById('catfood-display').innerText = `ネコカン: ${catfood}`;
+}
+
+setInterval(() => {
+  if (energy < maxEnergy) {
+    energy = Math.min(maxEnergy, energy + 1);
+    updateTopBar();
+  }
+}, 3000);
+
+function gameLoop() {
+  updateTopBar();
+
+  if (isBattleActive) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#2E8B57';
+    ctx.fillRect(0, canvas.height - 20, canvas.width, 20);
+
+    if (!gameOver) {
+      money = Math.min(maxMoney, money + 0.35);
+
+      enemyTimer++;
+      if (enemyTimer > 140) {
+        const rand = Math.random();
+        let enemyBase = rand < 0.5 ? { hp: 70, atk: 9, speed: 1.0, emoji: '🐶' } 
+                      : (rand < 0.8 ? { hp: 220, atk: 18, speed: 0.8, emoji: '🦛' } 
+                      : { hp: 650, atk: 55, speed: 0.6, emoji: '👹' });
+        
+        // 最終ステージ「西表島」のボス処理
+        if (currentStage.isBossStage && Math.random() < 0.25) {
+          if (currentChapter === 3) {
+            // 第3章ラストボス：ぶんぶん先生（4倍強化：32,000 HP / 500 ATK）
+            enemyBase = { hp: 32000, atk: 500, speed: 0.8, emoji: '🐝', xpReward: 6000 };
+          } else {
+            // 第1〜2章ラストボス：赤顔/カオル君 (🗿)
+            enemyBase = { hp: 3500 * currentChapter, atk: 180 * currentChapter, speed: 0.3, emoji: '🗿', xpReward: 1000 * currentChapter };
+          }
+        }
+
+        dogs.push(new Unit(canvas.width - 50, enemyBase, false, currentStage.multiplier));
+        enemyTimer = 0;
+      }
+
+      for (let i = cats.length - 1; i >= 0; i--) {
+        cats[i].update(dogs, enemyCastle);
+        if (cats[i].hp <= 0) cats.splice(i, 1);
+      }
+      for (let i = dogs.length - 1; i >= 0; i--) {
+        dogs[i].update(cats, playerCastle);
+        if (dogs[i].hp <= 0) {
+          xp += Math.floor(dogs[i].xpReward * currentStage.multiplier);
+          dogs.splice(i, 1);
+        }
+      }
+
+      if (enemyCastle.hp <= 0) {
+        gameOver = true;
+        isBattleActive = false;
+        currentStage.isCleared = true;
+        
+        const nextStage = ALL_STAGES[currentChapter].find(s => s.id === currentStage.id + 1);
+        if (nextStage) {
+          nextStage.isUnlocked = true;
+        } else if (currentStage.isBossStage) {
+          if (currentChapter < 3) {
+            chapterUnlocked[currentChapter] = true;
+          }
+        }
+
+        xp += currentStage.rewardXp;
+        catfood += 30;
+
+        // 各章ラストボス（西表島）クリア報酬処理
+        if (currentStage.isBossStage) {
+          if (currentChapter === 1) {
+            // 第1章クリア報酬：もねこ
+            if (!unlockedCharas.some(c => c.id === 'moneko')) {
+              unlockedCharas.push(CHARA_DATA.moneko);
+            }
+            alert(`🏆 🎉 日本編 第1章 クリア！！ 🎉 🏆\n【クリア報酬】EXキャラクター「もねこ (🎤)」を入手！\n第2章が解放されました！`);
+          } else if (currentChapter === 2) {
+            // 第2章クリア報酬：ネコヴァルキリー
+            if (!unlockedCharas.some(c => c.id === 'valkyrie')) {
+              unlockedCharas.push(CHARA_DATA.valkyrie);
+            }
+            alert(`🏆 🎉 日本編 第2章 クリア！！ 🎉 🏆\n【クリア報酬】EXキャラクター「ネコヴァルキリー (⚔️)」を入手！\n第3章が解放されました！`);
+          } else if (currentChapter === 3) {
+            // 第3章クリア報酬：ネコムート
+            if (!unlockedCharas.some(c => c.id === 'bahamut')) {
+              unlockedCharas.push(CHARA_DATA.bahamut);
+            }
+            alert(`🏆 🎊🎉 日本編 全3章(ぶんぶん先生4倍) 完全クリア！！ 🎉🎊 🏆\n【クリア報酬】EXキャラクター「ネコムート (🐲)」を入手！\n本当の伝説になりました！`);
+          }
+        } else {
+          alert(`🎉 [第${currentChapter}章] ${currentStage.name} クリア！\n獲得: ${currentStage.rewardXp} XP & ネコカン 30個！`);
+        }
+        
+        document.getElementById('battle-screen').style.display = 'none';
+        document.getElementById('map-screen').style.display = 'flex';
+        switchChapter(currentChapter);
+      } else if (playerCastle.hp <= 0) {
+        gameOver = true;
+        isBattleActive = false;
+        alert('💀 敗北...城が破壊されました。ネコたちを強化して再挑戦しよう！');
+        document.getElementById('battle-screen').style.display = 'none';
+        document.getElementById('map-screen').style.display = 'flex';
+        renderMap();
+      }
+    }
+
+    if (playerCastle) playerCastle.draw();
+    if (enemyCastle) enemyCastle.draw();
+    cats.forEach(c => c.draw());
+    dogs.forEach(d => d.draw());
+
+    document.getElementById('money-display').innerText = `所持金: ${Math.floor(money)}/${maxMoney}円 [第${currentChapter}章 ${currentStage.id}/48 ${currentStage.name}]`;
+
+    unlockedCharas.forEach(chara => {
+      const btn = document.getElementById(`btn-${chara.id}`);
+      if (btn) btn.disabled = money < chara.cost;
+      const upBtn = document.getElementById(`up-${chara.id}`);
+      if (upBtn) upBtn.disabled = xp < (chara.level * 100);
+    });
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+renderMap();
+gameLoop();
+</script>
+
+</body>
+</html>
